@@ -110,12 +110,20 @@ function App() {
     try {
       const imageData = ctx.getImageData(0, 0, charWidth, charHeight)
       const asciiChars = ' .:-=+*#%@'
+      const levels = asciiChars.length - 1
+      const errorBuffer = new Float32Array(charWidth * charHeight)
+      const diffusionOffsets = [
+        { dx: 1, dy: 0, weight: 7 / 16 },
+        { dx: -1, dy: 1, weight: 3 / 16 },
+        { dx: 0, dy: 1, weight: 5 / 16 },
+        { dx: 1, dy: 1, weight: 1 / 16 }
+      ]
       
       // Generate monochrome version first
       let monoAscii = ''
-      let lines = []
+      const lines = []
       
-      // Build the ASCII art line by line
+      // Build the ASCII art line by line with error diffusion dithering
       for (let y = 0; y < charHeight; y++) {
         let line = ''
         for (let x = 0; x < charWidth; x++) {
@@ -124,8 +132,22 @@ function App() {
           const g = imageData.data[offset + 1]
           const b = imageData.data[offset + 2]
           const brightness = 0.299 * r + 0.587 * g + 0.114 * b
-          const charIndex = Math.floor((brightness / 255) * (asciiChars.length - 1))
-          line += asciiChars[charIndex]
+          const index = y * charWidth + x
+          const normalized = Math.min(1, Math.max(0, brightness / 255 + errorBuffer[index]))
+          const charIndex = Math.min(levels, Math.max(0, Math.round(normalized * levels)))
+          const selectedChar = asciiChars[charIndex]
+          line += selectedChar
+          
+          const quantized = levels === 0 ? 0 : charIndex / levels
+          const error = normalized - quantized
+          
+          diffusionOffsets.forEach(({ dx, dy, weight }) => {
+            const nx = x + dx
+            const ny = y + dy
+            if (nx >= 0 && nx < charWidth && ny >= 0 && ny < charHeight) {
+              errorBuffer[ny * charWidth + nx] += error * weight
+            }
+          })
         }
         lines.push(line)
         monoAscii += line + '\n'
